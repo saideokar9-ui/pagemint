@@ -1,23 +1,21 @@
 import { PDFDocument } from 'pdf-lib';
 
-// Define message types for communication between main thread and worker
 interface WorkerMessage {
   type: 'crop' | 'cancel' | 'worker_ready';
   data?: {
     file: File;
     margins: { top: number; bottom: number; left: number; right: number };
-    pageRanges: string[]; // e.g. ['1-3', '5']
+    pageRanges: string[];
   };
 }
 
 interface WorkerResponse {
-  type: 'success' | 'error' | 'progress';
+  type: 'success' | 'error' | 'progress' | 'cancelled' | 'worker_ready';
   data?: Blob;
   progress?: number;
   error?: string;
 }
 
-// Parse page ranges into 0-based page indices
 function parsePageRanges(ranges: string[], totalPages: number): number[] {
   const pages: Set<number> = new Set();
 
@@ -58,14 +56,14 @@ function parsePageRanges(ranges: string[], totalPages: number): number[] {
   return Array.from(pages).sort((a, b) => a - b);
 }
 
-// Worker implementation
 const worker = {
-  async handleMessage({ type, data }: WorkerMessage): Promise<any> {
+  async handleMessage({ type, data }: WorkerMessage): Promise<Blob | void> {
     switch (type) {
       case 'crop':
         return this.cropPDF(data);
       case 'cancel':
-        return this.cancelOperation();
+        this.cancelOperation();
+        return;
       default:
         throw new Error(`Unknown message type: ${type}`);
     }
@@ -84,79 +82,65 @@ const worker = {
       throw new Error('File is empty');
     }
 
-    try {
-      const pdfBytes = await this.readFileAsArrayBuffer(file);
-      const pdfDoc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
-      const totalPages = pdfDoc.getPageCount();
+    const pdfBytes = await file.arrayBuffer();
+    const pdfDoc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+    const totalPages = pdfDoc.getPageCount();
 
-      const pagesToCrop = parsePageRanges(pageRanges, totalPages);
-
-      if (pagesToCrop.length === 0) {
-        throw new Error('No pages selected for cropping');
-      }
-
-      for (let i = 0; i < pagesToCrop.length; i++) {
-        const pageIndex = pagesToCrop[i];
-        const page = pdfDoc.getPage(pageIndex);
-        const { width, height } = page.getSize();
-
-        // Validate crop does not exceed page dimensions
-        const newWidth = width - margins.left - margins.right;
-        const newHeight = height - margins.top - margins.bottom;
-
-        if (newWidth <= 0 || newHeight <= 0) {
-          throw new Error(`Crop on page ${pageIndex + 1} leaves no visible area. Adjust margins.`);
-        }
-
-        // Set crop box (and media box) to the cropped region
-        const x = margins.left;
-        const y = margins.bottom;
-        const cropWidth = newWidth;
-        const cropHeight = newHeight;
-
-        page.setCropBox(x, y, cropWidth, cropHeight);
-        page.setMediaBox(x, y, cropWidth, cropHeight);
-
-        // Report progress
-        const progress = ((i + 1) / pagesToCrop.length) * 100;
-        self.postMessage({ type: 'progress', progress } as unknown as WorkerResponse);
-      }
-
-      // Save the cropped PDF
-      const croppedPdfBytes = await pdfDoc.save();
-      return new Blob([croppedPdfBytes as unknown as BlobPart], {
-        type: 'application/pdf',
-      });
-    } catch (error) {
-      console.error('Crop error:', error);
-      throw error;
+    const pagesToCrop = parsePageRanges(pageRanges, totalPages);
+    if (pagesToCrop.length === 0) {
+      throw new Error('No pages selected for cropping');
     }
-  },
 
-  readFileAsArrayBuffer(file: File): Promise<ArrayBuffer> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as ArrayBuffer);
-      reader.onerror = reject;
-      reader.readAsArrayBuffer(file);
+    const left = Math.max(0, Number(margins.left) || 0);
+    const right = Math.max(0, Number(margins.right) || 0);
+    const top = Math.max(0, Number(margins.top) || 0);
+    const bottom = Math.max(0, Number(margins.bottom) || 0);
+
+    for (let i = 0; i < pagesToCrop.length; i++) {
+      const pageIndex = pagesToCrop[i];
+      const page = pdfDoc.getPage(pageIndex);
+
+      const mediaBox = page.getMediaBox();
+      const newWidth = mediaBox.width - left - right;
+      const newHeight = mediaBox.height - top - bottom;
+
+      if (newWidth <= 0 || newHeight <= 0) {
+        throw new Error(
+          `Crop on page ${pageIndex + 1} leaves no visible area. Adjust margins.`
+        );
+      }
+
+      const x = mediaBox.x + left;
+      const y = mediaBox.y + bottom;
+
+      // Update CropBox relative to existing MediaBox so viewers like Edge open it cleanly
+      page.setCropBox(x, y, newWidth, newHeight);
+
+      const progress = Math.round(((i + 1) / pagesToCrop.length) * 100);
+      self.postMessage({ type: 'progress', progress } as WorkerResponse);
+    }
+
+    const croppedPdfBytes = await pdfDoc.save({ useObjectStreams: false });
+    return new Blob([new Uint8Array(croppedPdfBytes)], {
+      type: 'application/pdf',
     });
   },
 
   cancelOperation(): void {
-    self.postMessage({ type: 'cancelled' } as unknown as WorkerResponse);
-  }
+    self.postMessage({ type: 'cancelled' } as WorkerResponse);
+  },
 };
 
-// Handle incoming messages from main thread
-self.onmessage = async (event) => {
+self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
   try {
     const result = await worker.handleMessage(event.data);
-    self.postMessage({ type: 'success', data: result } as unknown as WorkerResponse);
+    if (result instanceof Blob) {
+      self.postMessage({ type: 'success', data: result } as WorkerResponse);
+    }
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-    self.postMessage({ type: 'error', error: errorMessage } as unknown as WorkerResponse);
+    self.postMessage({ type: 'error', error: errorMessage } as WorkerResponse);
   }
 };
 
-// Notify main thread that worker is ready
-self.postMessage({ type: 'worker_ready' } as unknown as WorkerResponse);
+self.postMessage({ type: 'worker_ready' } as WorkerResponse);
