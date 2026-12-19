@@ -234,27 +234,7 @@ export default function Home() {
               </div>
             </div>
           </a>
-
-          {/* Tool Workspace */}
-          <div className="md:col-span-2">
-            <ToolWorkspace
-              title="PDF Tool Workspace Foundation"
-              description="Drag and drop PDFs to test the shared foundation layout, Web Worker runner, and off-main-thread thumbnail rendering."
-              onProcess={async (files, options) => {
-                console.log(`Demo process triggered with ${files.length} file(s).`);
-              }}
-              isProcessing={false}
-              progress={0}
-              statusMessage="Ready"
-              resultUrl={null}
-              renderThumbnail={file => <PdfThumbnail file={file.file} />}
-              optionsContent={
-                <div className="space-y-4">
-                  <p className="text-sm text-neutral-400">
-                    This foundation includes the multi-file workspace layout, options sidebar, Web Worker task runner, and real `pdfjs-dist` thumbnail rendering.
-                  </p>
-                </div>
-              }
+        }
             />
           </div>
         </div>
