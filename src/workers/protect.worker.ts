@@ -54,7 +54,7 @@ const worker = {
     }
 
     try {
-      const pdfBytes = await this.readFileAsArrayBuffer(file);
+      const pdfBytes = await file.arrayBuffer();
       const pdfDoc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
 
       // Apply password protection using pdf-lib's built-in capabilities

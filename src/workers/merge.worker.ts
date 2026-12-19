@@ -81,7 +81,7 @@ const worker = {
       self.postMessage({ type: 'progress', progress } as WorkerResponse);
     }
 
-    const mergedPdfBytes = await mergedPdf.save({ useObjectStreams: true });
+    const mergedPdfBytes = await mergedPdf.save({ useObjectStreams: false });
     self.postMessage({ type: 'progress', progress: 100 } as WorkerResponse);
 
     return new Blob([new Uint8Array(mergedPdfBytes)], {

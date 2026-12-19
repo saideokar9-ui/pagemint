@@ -82,7 +82,7 @@ const worker = {
       for (const page of copiedPages) {
         mergedPdf.addPage(page);
       }
-      const mergedBytes = await mergedPdf.save({ useObjectStreams: true });
+      const mergedBytes = await mergedPdf.save({ useObjectStreams: false });
       self.postMessage({ type: 'progress', progress: 100 } as WorkerResponse);
       return [new Blob([new Uint8Array(mergedBytes)], { type: 'application/pdf' })];
     }
@@ -94,7 +94,7 @@ const worker = {
       const [copiedPage] = await singlePagePdf.copyPages(pdfDoc, [pageIndex]);
       singlePagePdf.addPage(copiedPage);
 
-      const singlePageBytes = await singlePagePdf.save({ useObjectStreams: true });
+      const singlePageBytes = await singlePagePdf.save({ useObjectStreams: false });
       blobs.push(
         new Blob([new Uint8Array(singlePageBytes)], { type: 'application/pdf' })
       );

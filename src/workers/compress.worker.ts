@@ -61,7 +61,7 @@ const worker = {
     self.postMessage({ type: 'progress', progress: 75 } as WorkerResponse);
 
     const compressedBytes = await baseDoc.save({
-      useObjectStreams: true,
+      useObjectStreams: false,
       addDefaultPage: false,
     });
 

@@ -42,7 +42,7 @@ const worker = {
     }
 
     try {
-      const pdfBytes = await this.readFileAsArrayBuffer(file);
+      const pdfBytes = await file.arrayBuffer();
       const pdfDoc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
       const totalPages = pdfDoc.getPageCount();
 
