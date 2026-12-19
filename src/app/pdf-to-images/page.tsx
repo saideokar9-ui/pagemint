@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useState, useCallback, useRef, useEffect } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import { PDFDocument } from 'pdf-lib';
 import * as pdfjs from 'pdfjs-dist';
+import JSZip from 'jszip';
 
-// Set up PDF.js worker
 pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
 
 type OutputFormat = 'png' | 'jpeg';
@@ -14,6 +14,12 @@ interface PageThumbnail {
   pageNumber: number;
   preview: string;
   selected: boolean;
+}
+
+interface ConvertedImage {
+  pageNumber: number;
+  blob: Blob;
+  filename: string;
 }
 
 export default function PdfToImagesPage() {
@@ -27,101 +33,72 @@ export default function PdfToImagesPage() {
   const [isConverting, setIsConverting] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
-  const [downloadType, setDownloadType] = useState<'image' | 'zip'>('zip');
+  const [convertedImages, setConvertedImages] = useState<ConvertedImage[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const workerRef = useRef<Worker | null>(null);
   const [isDragActive, setIsDragActive] = useState(false);
 
-  // Initialize Web Worker for PDF-to-images conversion
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      workerRef.current = new Worker(new URL('../../workers/pdfToImages.worker.ts', import.meta.url));
-      workerRef.current.onmessage = (event: MessageEvent) => {
-        if (event.data.type === 'worker_ready') {
-          console.log('PDF to Images worker ready');
-        } else if (event.data.type === 'progress') {
-          setProgress(Math.round(event.data.progress));
-        } else if (event.data.type === 'success') {
-          const blob = event.data.data as Blob;
-          const url = URL.createObjectURL(blob);
-          setDownloadUrl(url);
-          setIsConverting(false);
-        } else if (event.data.type === 'error') {
-          setError(event.data.error || 'Conversion failed');
-          setIsConverting(false);
-          setProgress(0);
-        }
-      };
-      workerRef.current.onerror = (err) => {
-        console.error('Worker error:', err);
-        setError('Worker failed to initialize');
-        setIsConverting(false);
-      };
-    }
+  const triggerDownload = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
 
-    return () => {
-      if (workerRef.current) workerRef.current.terminate();
-    };
-  }, []);
-
-  // Cleanup object URLs on unmount or reset
-  useEffect(() => {
-    return () => {
-      pageThumbnails.forEach((p) => {
-        try {
-          URL.revokeObjectURL(p.preview);
-        } catch {
-          // Ignore
-        }
-      });
-      if (downloadUrl) {
-        try {
-          URL.revokeObjectURL(downloadUrl);
-        } catch {
-          // Ignore
-        }
-      }
-    };
-  }, [pageThumbnails, downloadUrl]);
-
-  const generateThumbnail = async (file: File, pageNumber: number): Promise<string> => {
+  const generateAllThumbnails = async (targetFile: File, count: number): Promise<PageThumbnail[]> => {
     try {
-      const arrayBuffer = await file.arrayBuffer();
+      const arrayBuffer = await targetFile.arrayBuffer();
       const loadingTask = pdfjs.getDocument({ data: arrayBuffer });
       const pdf = await loadingTask.promise;
-      const page = await pdf.getPage(pageNumber);
 
-      const scale = 0.4;
-      const viewport = page.getViewport({ scale });
-      const canvas = document.createElement('canvas');
-      const context = canvas.getContext('2d');
-      canvas.height = viewport.height;
-      canvas.width = viewport.width;
+      const thumbnails: PageThumbnail[] = [];
+      for (let i = 1; i <= count; i++) {
+        try {
+          const page = await pdf.getPage(i);
+          const viewport = page.getViewport({ scale: 0.35 });
+          const canvas = document.createElement('canvas');
+          const context = canvas.getContext('2d');
+          canvas.height = viewport.height;
+          canvas.width = viewport.width;
 
-      if (context) {
-        await page.render({ canvasContext: context, viewport }).promise;
-        return canvas.toDataURL();
+          let preview = '';
+          if (context) {
+            await page.render({ canvasContext: context, viewport }).promise;
+            preview = canvas.toDataURL('image/jpeg', 0.7);
+          }
+          canvas.width = 0;
+          canvas.height = 0;
+          thumbnails.push({ pageNumber: i, preview, selected: true });
+        } catch {
+          thumbnails.push({ pageNumber: i, preview: '', selected: true });
+        }
       }
-      return '';
+      return thumbnails;
     } catch (err) {
       console.error('Thumbnail generation failed', err);
-      return '';
+      return Array.from({ length: count }, (_, i) => ({
+        pageNumber: i + 1,
+        preview: '',
+        selected: true,
+      }));
     }
   };
 
-  const validateAndLoadFile = async (file: File): Promise<void> => {
+  const validateAndLoadFile = async (targetFile: File): Promise<void> => {
     setError(null);
-    setDownloadUrl(null);
+    setConvertedImages([]);
     setPageThumbnails([]);
 
-    if (file.size === 0) {
+    if (targetFile.size === 0) {
       setError('File is empty (0 bytes) and cannot be processed.');
       return;
     }
 
     try {
-      const arrayBuffer = await file.arrayBuffer();
+      const arrayBuffer = await targetFile.arrayBuffer();
       const pdf = await PDFDocument.load(arrayBuffer, { ignoreEncryption: true });
       const count = pdf.getPageCount();
 
@@ -130,24 +107,26 @@ export default function PdfToImagesPage() {
         return;
       }
 
-      setFile(file);
+      setFile(targetFile);
       setPageCount(count);
-      setFileSize(file.size);
-
-      // Generate thumbnails for all pages
-      const thumbnails = await Promise.all(
-        Array.from({ length: count }, (_, i) =>
-          generateThumbnail(file, i + 1).then((preview) => ({
-            pageNumber: i + 1,
-            preview,
-            selected: true,
-          }))
-        )
+      setFileSize(targetFile.size);
+      setPageThumbnails(
+        Array.from({ length: count }, (_, i) => ({
+          pageNumber: i + 1,
+          preview: '',
+          selected: true,
+        }))
       );
+
+      const thumbnails = await generateAllThumbnails(targetFile, count);
       setPageThumbnails(thumbnails);
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : '';
-      if (errorMessage.includes('password') || errorMessage.includes('encrypted') || errorMessage.includes('decrypt')) {
+      if (
+        errorMessage.includes('password') ||
+        errorMessage.includes('encrypted') ||
+        errorMessage.includes('decrypt')
+      ) {
         setError('This PDF is password-protected and cannot be processed.');
       } else {
         setError('The file is corrupted or not a valid PDF.');
@@ -214,7 +193,11 @@ export default function PdfToImagesPage() {
       return;
     }
 
-    const selectedPages = pageThumbnails.filter((t) => t.selected).map((t) => t.pageNumber);
+    const selectedPages = pageThumbnails
+      .filter((t) => t.selected)
+      .map((t) => t.pageNumber)
+      .sort((a, b) => a - b);
+
     if (selectedPages.length === 0) {
       setError('Please select at least one page.');
       return;
@@ -223,43 +206,85 @@ export default function PdfToImagesPage() {
     setError(null);
     setIsConverting(true);
     setProgress(0);
-    setDownloadUrl(null);
+    setConvertedImages([]);
 
     try {
-      if (!workerRef.current) {
-        throw new Error('Web Worker not initialized');
+      const arrayBuffer = await file.arrayBuffer();
+      const loadingTask = pdfjs.getDocument({ data: arrayBuffer });
+      const pdf = await loadingTask.promise;
+
+      const baseName = file.name.replace(/\.pdf$/i, '') || 'pdf';
+      const mimeType = outputFormat === 'png' ? 'image/png' : 'image/jpeg';
+      const ext = outputFormat === 'png' ? 'png' : 'jpg';
+      const results: ConvertedImage[] = [];
+
+      for (let i = 0; i < selectedPages.length; i++) {
+        const pageNum = selectedPages[i];
+        const page = await pdf.getPage(pageNum);
+        const viewport = page.getViewport({ scale });
+
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(viewport.width));
+        canvas.height = Math.max(1, Math.round(viewport.height));
+
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          throw new Error('Failed to create 2D canvas context.');
+        }
+
+        if (outputFormat === 'jpeg') {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+
+        await page.render({ canvasContext: ctx, viewport }).promise;
+
+        const blob = await new Promise<Blob>((resolve, reject) => {
+          canvas.toBlob(
+            (b) => (b ? resolve(b) : reject(new Error(`Failed to render page ${pageNum}`))),
+            mimeType,
+            outputFormat === 'jpeg' ? jpegQuality : undefined
+          );
+        });
+
+        canvas.width = 0;
+        canvas.height = 0;
+
+        results.push({
+          pageNumber: pageNum,
+          blob,
+          filename: `${baseName}-page-${pageNum}.${ext}`,
+        });
+
+        setProgress(Math.round(((i + 1) / selectedPages.length) * 100));
       }
 
-      workerRef.current.postMessage({
-        type: 'convert',
-        data: {
-          file,
-          format: outputFormat,
-          scale,
-          quality: outputFormat === 'jpeg' ? jpegQuality : undefined,
-          pages: selectedPages,
-        },
-      });
-    } catch (err: any) {
-      setError(err.message || 'An error occurred during conversion.');
+      setConvertedImages(results);
+      if (results.length === 1) {
+        triggerDownload(results[0].blob, results[0].filename);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'An error occurred during conversion.';
+      setError(msg);
+    } finally {
       setIsConverting(false);
     }
   };
 
-  const handleDownload = () => {
-    if (!downloadUrl) return;
+  const handleDownloadAllZip = async () => {
+    if (convertedImages.length === 0) return;
+    if (convertedImages.length === 1) {
+      triggerDownload(convertedImages[0].blob, convertedImages[0].filename);
+      return;
+    }
 
     const baseName = file?.name.replace(/\.pdf$/i, '') || 'pdf';
-    const a = document.createElement('a');
-    a.href = downloadUrl;
-    a.download = downloadType === 'zip'
-      ? `${baseName}-images.zip`
-      : `${baseName}-page-${pageThumbnails.find((t) => t.selected)?.pageNumber ?? 1}.${outputFormat}`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(downloadUrl);
-    setDownloadUrl(null);
+    const zip = new JSZip();
+    convertedImages.forEach((img) => {
+      zip.file(img.filename, img.blob);
+    });
+    const zipBlob = await zip.generateAsync({ type: 'blob' });
+    triggerDownload(zipBlob, `${baseName}-images.zip`);
   };
 
   const handleReset = () => {
@@ -271,7 +296,7 @@ export default function PdfToImagesPage() {
     setScale(1);
     setJpegQuality(0.92);
     setError(null);
-    setDownloadUrl(null);
+    setConvertedImages([]);
     setProgress(0);
     setIsConverting(false);
     if (fileInputRef.current) {
@@ -279,11 +304,12 @@ export default function PdfToImagesPage() {
     }
   };
 
+  const selectedCount = pageThumbnails.filter((t) => t.selected).length;
+
   return (
     <div className="max-w-4xl mx-auto p-8">
       <h1 className="text-3xl font-bold mb-8">PDF to Images</h1>
 
-      {/* Upload Dropzone */}
       <div
         onDragEnter={handleDragEnter}
         onDragLeave={handleDragLeave}
@@ -314,7 +340,6 @@ export default function PdfToImagesPage() {
 
       {file && (
         <div className="mt-12">
-          {/* File Info */}
           <div className="mb-6 p-4 bg-white border rounded-xl shadow-sm flex items-center justify-between">
             <div>
               <p className="font-medium text-gray-900">{file.name}</p>
@@ -330,7 +355,6 @@ export default function PdfToImagesPage() {
             </button>
           </div>
 
-          {/* Settings */}
           <div className="mb-6 p-4 bg-gray-50 rounded-xl border border-gray-200">
             <h2 className="text-lg font-semibold mb-4">Settings</h2>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -398,10 +422,11 @@ export default function PdfToImagesPage() {
             </div>
           </div>
 
-          {/* Page Grid */}
           <div className="mb-6">
             <div className="flex justify-between items-center mb-4">
-              <h2 className="text-xl font-semibold">Pages ({pageThumbnails.filter((t) => t.selected).length} of {pageCount} selected)</h2>
+              <h2 className="text-xl font-semibold">
+                Pages ({selectedCount} of {pageCount} selected)
+              </h2>
               <div className="flex gap-2">
                 <button
                   onClick={selectAllPages}
@@ -453,14 +478,13 @@ export default function PdfToImagesPage() {
             </div>
           </div>
 
-          {/* Convert Button */}
           <button
             onClick={handleConvert}
-            disabled={isConverting || pageThumbnails.filter((t) => t.selected).length === 0}
+            disabled={isConverting || selectedCount === 0}
             className={`w-full py-4 rounded-xl font-medium transition-colors
               ${isConverting
                 ? 'bg-gray-400 text-white cursor-not-allowed'
-                : pageThumbnails.filter((t) => t.selected).length === 0
+                : selectedCount === 0
                 ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
                 : 'bg-blue-600 hover:bg-blue-700 text-white shadow-lg shadow-blue-600/20'}`}
           >
@@ -469,18 +493,42 @@ export default function PdfToImagesPage() {
         </div>
       )}
 
-      {downloadUrl && (
+      {convertedImages.length > 0 && (
         <div className="mt-12 p-6 bg-green-50 border border-green-200 rounded-xl">
           <h2 className="text-xl font-semibold text-green-800 mb-2">Conversion Complete!</h2>
           <p className="text-sm text-green-700 mb-4">
-            Your {outputFormat.toUpperCase()} image{downloadType === 'zip' ? 's (zipped)' : ''} is ready.
+            {convertedImages.length} {outputFormat.toUpperCase()} image{convertedImages.length !== 1 ? 's' : ''} ready to download.
           </p>
+
           <button
-            onClick={handleDownload}
-            className="px-6 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg font-medium transition-colors"
+            onClick={handleDownloadAllZip}
+            className="px-5 py-2.5 bg-green-600 hover:bg-green-700 text-white rounded-lg font-medium text-sm transition-colors mb-4"
           >
-            Download {downloadType === 'zip' ? 'ZIP' : 'Image'}
+            {convertedImages.length > 1
+              ? `Download All (${convertedImages.length} images as ZIP)`
+              : 'Download Image'}
           </button>
+
+          {convertedImages.length > 1 && (
+            <div className="space-y-2 mt-3">
+              {convertedImages.map((img) => (
+                <div
+                  key={img.pageNumber}
+                  className="flex items-center justify-between p-3 bg-white rounded-lg border border-green-200"
+                >
+                  <span className="text-sm text-gray-800">
+                    {img.filename} ({formatSize(img.blob.size)})
+                  </span>
+                  <button
+                    onClick={() => triggerDownload(img.blob, img.filename)}
+                    className="text-sm text-blue-600 hover:text-blue-800 font-medium"
+                  >
+                    Download
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>
