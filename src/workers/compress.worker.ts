@@ -1,3 +1,24 @@
+// Minimal document shim so pdfjs-dist v4 never crashes on document.createElement inside a Web Worker
+if (typeof globalThis.document === 'undefined' && typeof OffscreenCanvas !== 'undefined') {
+  (globalThis as Record<string, unknown>).document = {
+    createElement(tag: string) {
+      if (tag === 'canvas') {
+        return new OffscreenCanvas(1, 1);
+      }
+      return { style: {}, setAttribute() {}, appendChild() {}, remove() {} };
+    },
+    createElementNS(_ns: string, tag: string) {
+      if (tag === 'canvas') {
+        return new OffscreenCanvas(1, 1);
+      }
+      return { style: {}, setAttribute() {}, appendChild() {}, remove() {} };
+    },
+    documentElement: { style: {} },
+    head: { appendChild() {}, removeChild() {} },
+    body: { appendChild() {}, removeChild() {} },
+  };
+}
+
 import { PDFDocument } from 'pdf-lib';
 import * as pdfjsLib from 'pdfjs-dist';
 
@@ -104,6 +125,8 @@ const worker = {
         data: pdfBytes.slice(0),
         canvasFactory: new WorkerCanvasFactory(),
         isOffscreenCanvasSupported: true,
+        disableFontFace: true,
+        useSystemFonts: false,
       } as unknown as Parameters<typeof pdfjsLib.getDocument>[0]);
 
       const srcPdf = await loadingTask.promise;
