@@ -1,8 +1,6 @@
 "use client";
 
 import React from 'react';
-import { ToolWorkspace } from '@/components/ToolWorkspace';
-import { PdfThumbnail } from '@/components/PdfThumbnail';
 
 export default function Home() {
   return (
@@ -234,9 +232,7 @@ export default function Home() {
               </div>
             </div>
           </a>
-        }
-            />
-          </div>
+
         </div>
       </div>
     </main>
