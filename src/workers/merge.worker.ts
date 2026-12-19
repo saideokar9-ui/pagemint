@@ -1,10 +1,12 @@
 import { PDFDocument } from 'pdf-lib';
 
+type MergeInput = File | Blob | { file?: File | Blob; name?: string; size?: number };
+
 interface WorkerMessage {
   type: 'merge' | 'cancel' | 'worker_ready';
   data?: {
-    files: File[];
-    order: number[];
+    files: MergeInput[];
+    order?: number[];
   };
 }
 
@@ -13,6 +15,17 @@ interface WorkerResponse {
   data?: Blob;
   progress?: number;
   error?: string;
+}
+
+function unwrapFile(item: MergeInput): File | Blob | null {
+  if (!item) return null;
+  if (typeof (item as Blob).arrayBuffer === 'function') {
+    return item as Blob;
+  }
+  if ('file' in item && item.file && typeof item.file.arrayBuffer === 'function') {
+    return item.file;
+  }
+  return null;
 }
 
 const worker = {
@@ -28,7 +41,7 @@ const worker = {
     }
   },
 
-  async mergePDFs(data?: { files: File[]; order: number[] }): Promise<Blob> {
+  async mergePDFs(data?: { files: MergeInput[]; order?: number[] }): Promise<Blob> {
     if (!data || !data.files || data.files.length === 0) {
       throw new Error('No PDF files provided to merge.');
     }
@@ -43,9 +56,13 @@ const worker = {
     let processedFiles = 0;
 
     for (const i of order) {
-      const file = files[i];
+      const rawItem = files[i];
+      const file = unwrapFile(rawItem);
+
       if (!file || file.size === 0) {
-        throw new Error(`File "${file?.name || i}" is empty.`);
+        const label =
+          rawItem && 'name' in rawItem && rawItem.name ? rawItem.name : String(i + 1);
+        throw new Error(`File "${label}" is empty or invalid.`);
       }
 
       const pdfBytes = await file.arrayBuffer();
