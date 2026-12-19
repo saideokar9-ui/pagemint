@@ -48,7 +48,7 @@ const worker = {
 
     try {
       const pdfBytes = await this.readFileAsArrayBuffer(file);
-      const pdfDoc = await PDFDocument.load(pdfBytes);
+      const pdfDoc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
       const totalPages = pdfDoc.getPageCount();
 
       // Determine which pages to extract based on mode
@@ -105,7 +105,7 @@ const worker = {
         const mergedPdf = await PDFDocument.create();
         for (const blob of blobs) {
           const arrayBuffer = await this.blobToArrayBuffer(blob);
-          const pagePdf = await PDFDocument.load(arrayBuffer);
+          const pagePdf = await PDFDocument.load(arrayBuffer, { ignoreEncryption: true });
           for (let j = 0; j < pagePdf.getPageCount(); j++) {
             const [copiedPage] = await mergedPdf.copyPages(pagePdf, [j]);
             mergedPdf.addPage(copiedPage);

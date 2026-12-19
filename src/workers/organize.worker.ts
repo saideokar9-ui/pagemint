@@ -51,7 +51,7 @@ const worker = {
 
     try {
       const pdfBytes = await this.readFileAsArrayBuffer(file);
-      const pdfDoc = await PDFDocument.load(pdfBytes);
+      const pdfDoc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
       const totalPages = pdfDoc.getPageCount();
 
       // Build the final page list: only pages not removed, in the specified order

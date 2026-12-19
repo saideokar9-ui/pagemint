@@ -93,7 +93,7 @@ const worker = {
 
     try {
       const pdfBytes = await this.readFileAsArrayBuffer(file);
-      const pdfDoc = await PDFDocument.load(pdfBytes);
+      const pdfDoc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
 
       self.postMessage({ type: 'progress', progress: 50 } as unknown as WorkerResponse);
 

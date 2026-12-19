@@ -25,6 +25,33 @@ interface WorkerResponse {
   error?: string;
 }
 
+class WorkerCanvasFactory {
+  create(width: number, height: number) {
+    const canvas = new OffscreenCanvas(
+      Math.max(1, Math.round(width)),
+      Math.max(1, Math.round(height))
+    );
+    const context = canvas.getContext('2d');
+    return { canvas, context };
+  }
+  reset(
+    canvasAndContext: { canvas: OffscreenCanvas; context: OffscreenCanvasRenderingContext2D | null },
+    width: number,
+    height: number
+  ) {
+    canvasAndContext.canvas.width = Math.max(1, Math.round(width));
+    canvasAndContext.canvas.height = Math.max(1, Math.round(height));
+  }
+  destroy(canvasAndContext: { canvas: OffscreenCanvas | null; context: OffscreenCanvasRenderingContext2D | null }) {
+    if (canvasAndContext.canvas) {
+      canvasAndContext.canvas.width = 0;
+      canvasAndContext.canvas.height = 0;
+    }
+    canvasAndContext.canvas = null;
+    canvasAndContext.context = null;
+  }
+}
+
 const worker = {
   async handleMessage({ type, data }: WorkerMessage) {
     switch (type) {
@@ -73,7 +100,12 @@ const worker = {
       const scale = level === 'balanced' ? 1.25 : 1.0;
       const jpegQuality = level === 'balanced' ? 0.68 : 0.42;
 
-      const loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice(0) });
+      const loadingTask = pdfjsLib.getDocument({
+        data: pdfBytes.slice(0),
+        canvasFactory: new WorkerCanvasFactory(),
+        isOffscreenCanvasSupported: true,
+      } as unknown as Parameters<typeof pdfjsLib.getDocument>[0]);
+
       const srcPdf = await loadingTask.promise;
       const totalPages = srcPdf.numPages;
 
