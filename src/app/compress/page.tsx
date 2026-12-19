@@ -30,7 +30,7 @@ export default function CompressPDFPage() {
   const workerRef = useRef<Worker | null>(null);
   const [isDragActive, setIsDragActive] = useState(false);
 
-  // Initialize Web Worker for PDF compression
+  // Initialize Web Worker for lossless PDF compression
   useEffect(() => {
     if (typeof window !== 'undefined') {
       workerRef.current = new Worker(new URL('../../workers/compress.worker.ts', import.meta.url));
@@ -64,7 +64,7 @@ export default function CompressPDFPage() {
       if (thumbnailUrl) {
         try {
           URL.revokeObjectURL(thumbnailUrl);
-        } catch (e) {
+        } catch {
           // Data URLs can't be revoked, ignore
         }
       }
@@ -119,12 +119,15 @@ export default function CompressPDFPage() {
       setPageCount(count);
       setFileSize(file.size);
 
-      // Generate first-page thumbnail
       const preview = await generateThumbnail(file);
       setThumbnailUrl(preview);
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : '';
-      if (errorMessage.includes('password') || errorMessage.includes('encrypted') || errorMessage.includes('decrypt')) {
+      if (
+        errorMessage.includes('password') ||
+        errorMessage.includes('encrypted') ||
+        errorMessage.includes('decrypt')
+      ) {
         setError('This PDF is password-protected and cannot be processed.');
       } else {
         setError('The file is corrupted or not a valid PDF.');
@@ -177,9 +180,112 @@ export default function CompressPDFPage() {
 
   const buttonClass = (level: CompressionLevel) => {
     if (compressionLevel === level) {
-      return 'p-4 rounded-lg border-blue-500 bg-blue-100 text-blue-700';
+      return 'p-4 rounded-lg border border-blue-500 bg-blue-100 text-blue-700';
     }
-    return 'p-4 rounded-lg border-gray-300 bg-white text-gray-700 hover:border-gray-400';
+    return 'p-4 rounded-lg border border-gray-300 bg-white text-gray-700 hover:border-gray-400';
+  };
+
+  // Main-thread canvas compression for Balanced & Strong (avoids Worker DOM errors)
+  const compressOnMainThread = async (
+    targetFile: File,
+    level: 'balanced' | 'strong'
+  ): Promise<CompressionResult> => {
+    const originalSize = targetFile.size;
+    const pdfBytes = await targetFile.arrayBuffer();
+    setProgress(10);
+
+    // Lossless baseline first
+    const baseDoc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+    try {
+      baseDoc.setTitle('');
+      baseDoc.setAuthor('');
+      baseDoc.setSubject('');
+      baseDoc.setKeywords([]);
+      baseDoc.setCreator('');
+      baseDoc.setProducer('');
+    } catch {}
+    let bestBytes = await baseDoc.save({
+      useObjectStreams: true,
+      addDefaultPage: false,
+    });
+
+    const scale = level === 'balanced' ? 1.25 : 1.0;
+    const jpegQuality = level === 'balanced' ? 0.68 : 0.42;
+
+    const loadingTask = pdfjs.getDocument({ data: pdfBytes.slice(0) });
+    const srcPdf = await loadingTask.promise;
+    const totalPages = srcPdf.numPages;
+
+    const rebuiltPdf = await PDFDocument.create();
+
+    for (let i = 1; i <= totalPages; i++) {
+      const page = await srcPdf.getPage(i);
+      const origViewport = page.getViewport({ scale: 1.0 });
+      const renderViewport = page.getViewport({ scale });
+
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(renderViewport.width));
+      canvas.height = Math.max(1, Math.round(renderViewport.height));
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        throw new Error('Failed to create 2D canvas context.');
+      }
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      await page.render({ canvasContext: ctx, viewport: renderViewport }).promise;
+
+      const jpegBlob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob(
+          (blob) => (blob ? resolve(blob) : reject(new Error('Canvas JPEG encoding failed'))),
+          'image/jpeg',
+          jpegQuality
+        );
+      });
+
+      const jpegBytes = new Uint8Array(await jpegBlob.arrayBuffer());
+      const embeddedImg = await rebuiltPdf.embedJpg(jpegBytes);
+
+      const newPage = rebuiltPdf.addPage([origViewport.width, origViewport.height]);
+      newPage.drawImage(embeddedImg, {
+        x: 0,
+        y: 0,
+        width: origViewport.width,
+        height: origViewport.height,
+      });
+
+      // Clean up canvas memory
+      canvas.width = 0;
+      canvas.height = 0;
+
+      setProgress(10 + Math.round((i / totalPages) * 85));
+    }
+
+    const rasterizedBytes = await rebuiltPdf.save({
+      useObjectStreams: true,
+      addDefaultPage: false,
+    });
+
+    if (rasterizedBytes.length < bestBytes.length) {
+      bestBytes = rasterizedBytes;
+    }
+
+    const compressedSize = bestBytes.length;
+    const percentSaved =
+      originalSize > 0
+        ? Math.max(0, Math.round(((originalSize - compressedSize) / originalSize) * 100))
+        : 0;
+
+    setProgress(100);
+
+    return {
+      blob: new Blob([new Uint8Array(bestBytes)], { type: 'application/pdf' }),
+      originalSize,
+      compressedSize,
+      percentSaved,
+    };
   };
 
   const handleCompress = async () => {
@@ -194,6 +300,12 @@ export default function CompressPDFPage() {
     setResult(null);
 
     try {
+      if (compressionLevel === 'balanced' || compressionLevel === 'strong') {
+        const compressionResult = await compressOnMainThread(file, compressionLevel);
+        handleCompressComplete(compressionResult);
+        return;
+      }
+
       if (!workerRef.current) {
         throw new Error('Web Worker not initialized');
       }
@@ -205,8 +317,9 @@ export default function CompressPDFPage() {
           level: compressionLevel,
         },
       });
-    } catch (err: any) {
-      setError(err.message || 'An error occurred during compression.');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'An error occurred during compression.';
+      setError(msg);
       setIsCompressing(false);
     }
   };
