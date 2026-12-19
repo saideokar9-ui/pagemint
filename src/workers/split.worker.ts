@@ -1,7 +1,6 @@
 import { PDFDocument } from 'pdf-lib';
 import JSZip from 'jszip';
 
-// Define message types for communication between main thread and worker
 interface WorkerMessage {
   type: 'split' | 'cancel' | 'worker_ready';
   data?: {
@@ -13,20 +12,20 @@ interface WorkerMessage {
 }
 
 interface WorkerResponse {
-  type: 'success' | 'error' | 'progress';
-  data?: Blob | Blob[];
+  type: 'success' | 'error' | 'progress' | 'cancelled' | 'worker_ready';
+  data?: Blob[];
   progress?: number;
   error?: string;
 }
 
-// Worker implementation
 const worker = {
-  async handleMessage({ type, data }: WorkerMessage): Promise<any> {
+  async handleMessage({ type, data }: WorkerMessage): Promise<Blob[] | void> {
     switch (type) {
       case 'split':
         return this.splitPDF(data);
       case 'cancel':
-        return this.cancelOperation();
+        this.cancelOperation();
+        return;
       default:
         throw new Error(`Unknown message type: ${type}`);
     }
@@ -37,7 +36,7 @@ const worker = {
     mode: 'ranges' | 'all-pages' | 'toggle';
     pageRanges?: string[];
     selectedPages?: number[];
-  }): Promise<Blob | Blob[]> {
+  }): Promise<Blob[]> {
     if (!data) throw new Error('No split data provided');
 
     const { file, mode, pageRanges, selectedPages } = data;
@@ -46,91 +45,75 @@ const worker = {
       throw new Error('File is empty');
     }
 
-    try {
-      const pdfBytes = await this.readFileAsArrayBuffer(file);
-      const pdfDoc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
-      const totalPages = pdfDoc.getPageCount();
+    const pdfBytes = await file.arrayBuffer();
+    const pdfDoc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+    const totalPages = pdfDoc.getPageCount();
 
-      // Determine which pages to extract based on mode
-      let pagesToExtract: number[];
+    let pagesToExtract: number[];
 
-      switch (mode) {
-        case 'all-pages':
-          pagesToExtract = Array.from({ length: totalPages }, (_, i) => i);
-          break;
-        case 'ranges':
-          pagesToExtract = this.parsePageRanges(pageRanges || [], totalPages);
-          break;
-        case 'toggle':
-          pagesToExtract = (selectedPages || []).filter(
-            (p) => p >= 0 && p < totalPages
-          );
-          break;
-        default:
-          throw new Error(`Unknown split mode: ${mode}`);
-      }
-
-      if (pagesToExtract.length === 0) {
-        throw new Error('No pages selected for splitting');
-      }
-
-      const modePages =
-        mode === 'all-pages' || mode === 'toggle'
-          ? pagesToExtract
-          : pagesToExtract;
-
-      // Generate individual PDFs for each page
-      const blobs: Blob[] = [];
-
-      for (let i = 0; i < modePages.length; i++) {
-        const pageIndex = modePages[i];
-        const singlePagePdf = await PDFDocument.create();
-        const [copiedPage] = await singlePagePdf.copyPages(pdfDoc, [pageIndex]);
-        singlePagePdf.addPage(copiedPage);
-
-        const singlePageBytes = await singlePagePdf.save();
-        blobs.push(
-          new Blob([singlePageBytes as unknown as BlobPart], {
-            type: 'application/pdf',
-          })
-        );
-
-        // Report progress
-        const progress = ((i + 1) / modePages.length) * 100;
-        self.postMessage({ type: 'progress', progress } as unknown as WorkerResponse);
-      }
-
-      // If multiple pages and mode is ranges, merge into one PDF
-      if (mode === 'ranges' && blobs.length > 1) {
-        const mergedPdf = await PDFDocument.create();
-        for (const blob of blobs) {
-          const arrayBuffer = await this.blobToArrayBuffer(blob);
-          const pagePdf = await PDFDocument.load(arrayBuffer, { ignoreEncryption: true });
-          for (let j = 0; j < pagePdf.getPageCount(); j++) {
-            const [copiedPage] = await mergedPdf.copyPages(pagePdf, [j]);
-            mergedPdf.addPage(copiedPage);
+    switch (mode) {
+      case 'all-pages':
+        pagesToExtract = Array.from({ length: totalPages }, (_, i) => i);
+        break;
+      case 'ranges':
+        pagesToExtract = this.parsePageRanges(pageRanges || [], totalPages);
+        break;
+      case 'toggle': {
+        const unique = new Set<number>();
+        for (const p of selectedPages || []) {
+          if (p >= 1 && p <= totalPages) {
+            unique.add(p - 1);
           }
         }
-        const mergedBytes = await mergedPdf.save();
-        return [new Blob([mergedBytes as unknown as BlobPart], { type: 'application/pdf' })];
+        pagesToExtract = Array.from(unique).sort((a, b) => a - b);
+        break;
       }
-
-      // If all-pages mode, zip them together
-      if (mode === 'all-pages' && blobs.length > 1) {
-        const zip = new JSZip();
-        const fileName = file.name.replace(/\.pdf$/i, '');
-        blobs.forEach((blob, index) => {
-          zip.file(`${fileName}-page-${index + 1}.pdf`, blob);
-        });
-        const zipContent = await zip.generateAsync({ type: 'uint8array' });
-        return [new Blob([zipContent as unknown as BlobPart], { type: 'application/zip' })];
-      }
-
-      return blobs;
-    } catch (error) {
-      console.error('Split error:', error);
-      throw error;
+      default:
+        throw new Error(`Unknown split mode: ${mode}`);
     }
+
+    if (pagesToExtract.length === 0) {
+      throw new Error('No valid pages selected for splitting');
+    }
+
+    if (mode === 'ranges') {
+      const mergedPdf = await PDFDocument.create();
+      const copiedPages = await mergedPdf.copyPages(pdfDoc, pagesToExtract);
+      for (const page of copiedPages) {
+        mergedPdf.addPage(page);
+      }
+      const mergedBytes = await mergedPdf.save({ useObjectStreams: true });
+      self.postMessage({ type: 'progress', progress: 100 } as WorkerResponse);
+      return [new Blob([new Uint8Array(mergedBytes)], { type: 'application/pdf' })];
+    }
+
+    const blobs: Blob[] = [];
+    for (let i = 0; i < pagesToExtract.length; i++) {
+      const pageIndex = pagesToExtract[i];
+      const singlePagePdf = await PDFDocument.create();
+      const [copiedPage] = await singlePagePdf.copyPages(pdfDoc, [pageIndex]);
+      singlePagePdf.addPage(copiedPage);
+
+      const singlePageBytes = await singlePagePdf.save({ useObjectStreams: true });
+      blobs.push(
+        new Blob([new Uint8Array(singlePageBytes)], { type: 'application/pdf' })
+      );
+
+      const progress = Math.round(((i + 1) / pagesToExtract.length) * 100);
+      self.postMessage({ type: 'progress', progress } as WorkerResponse);
+    }
+
+    if (mode === 'all-pages' && blobs.length > 1) {
+      const zip = new JSZip();
+      const fileName = file.name.replace(/\.pdf$/i, '');
+      blobs.forEach((blob, index) => {
+        zip.file(`${fileName}-page-${index + 1}.pdf`, blob);
+      });
+      const zipContent = await zip.generateAsync({ type: 'uint8array' });
+      return [new Blob([new Uint8Array(zipContent)], { type: 'application/zip' })];
+    }
+
+    return blobs;
   },
 
   parsePageRanges(ranges: string[], totalPages: number): number[] {
@@ -152,9 +135,7 @@ const worker = {
           throw new Error(`Invalid page range: "${trimmed}"`);
         }
         if (start < 1 || end > totalPages || start > end) {
-          throw new Error(
-            `Page range "${trimmed}" is out of bounds (1-${totalPages})`
-          );
+          throw new Error(`Page range "${trimmed}" is out of bounds (1-${totalPages})`);
         }
 
         for (let p = start - 1; p <= end - 1; p++) {
@@ -175,39 +156,21 @@ const worker = {
     return Array.from(pages).sort((a, b) => a - b);
   },
 
-  readFileAsArrayBuffer(file: File): Promise<ArrayBuffer> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as ArrayBuffer);
-      reader.onerror = reject;
-      reader.readAsArrayBuffer(file);
-    });
-  },
-
-  blobToArrayBuffer(blob: Blob): Promise<ArrayBuffer> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as ArrayBuffer);
-      reader.onerror = reject;
-      reader.readAsArrayBuffer(blob);
-    });
-  },
-
   cancelOperation(): void {
-    self.postMessage({ type: 'cancelled' } as unknown as WorkerResponse);
-  }
+    self.postMessage({ type: 'cancelled' } as WorkerResponse);
+  },
 };
 
-// Handle incoming messages from main thread
-self.onmessage = async (event) => {
+self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
   try {
     const result = await worker.handleMessage(event.data);
-    self.postMessage({ type: 'success', data: result } as unknown as WorkerResponse);
+    if (result) {
+      self.postMessage({ type: 'success', data: result } as WorkerResponse);
+    }
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-    self.postMessage({ type: 'error', error: errorMessage } as unknown as WorkerResponse);
+    self.postMessage({ type: 'error', error: errorMessage } as WorkerResponse);
   }
 };
 
-// Notify main thread that worker is ready
-self.postMessage({ type: 'worker_ready' } as unknown as WorkerResponse);
+self.postMessage({ type: 'worker_ready' } as WorkerResponse);
