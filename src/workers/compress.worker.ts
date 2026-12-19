@@ -1,9 +1,10 @@
 import { PDFDocument } from 'pdf-lib';
+import * as pdfjsLib from 'pdfjs-dist';
 
-// Compression level types
+pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+
 type CompressionLevel = 'low' | 'balanced' | 'strong';
 
-// Define message types for communication between main thread and worker
 interface WorkerMessage {
   type: 'compress' | 'cancel' | 'worker_ready';
   data?: {
@@ -13,7 +14,7 @@ interface WorkerMessage {
 }
 
 interface WorkerResponse {
-  type: 'success' | 'error' | 'progress';
+  type: 'success' | 'error' | 'progress' | 'cancelled' | 'worker_ready';
   data?: {
     blob: Blob;
     originalSize: number;
@@ -24,28 +25,20 @@ interface WorkerResponse {
   error?: string;
 }
 
-// Worker implementation
 const worker = {
-  async handleMessage({ type, data }: WorkerMessage): Promise<any> {
+  async handleMessage({ type, data }: WorkerMessage) {
     switch (type) {
       case 'compress':
         return this.compressPDF(data);
       case 'cancel':
-        return this.cancelOperation();
+        this.cancelOperation();
+        return;
       default:
         throw new Error(`Unknown message type: ${type}`);
     }
   },
 
-  async compressPDF(data?: {
-    file: File;
-    level: CompressionLevel;
-  }): Promise<{
-    blob: Blob;
-    originalSize: number;
-    compressedSize: number;
-    percentSaved: number;
-  }> {
+  async compressPDF(data?: { file: File; level: CompressionLevel }) {
     if (!data) throw new Error('No compress data provided');
 
     const { file, level } = data;
@@ -55,101 +48,123 @@ const worker = {
       throw new Error('File is empty');
     }
 
+    const pdfBytes = await file.arrayBuffer();
+    self.postMessage({ type: 'progress', progress: 10 } as WorkerResponse);
+
+    const baseDoc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
     try {
-      const pdfBytes = await this.readFileAsArrayBuffer(file);
-      const pdfDoc = await PDFDocument.load(pdfBytes);
-      const totalPages = pdfDoc.getPageCount();
+      baseDoc.setTitle('');
+      baseDoc.setAuthor('');
+      baseDoc.setSubject('');
+      baseDoc.setKeywords([]);
+      baseDoc.setCreator('');
+      baseDoc.setProducer('');
+    } catch {}
 
-      // Report initial progress
-      self.postMessage({ type: 'progress', progress: 10 } as unknown as WorkerResponse);
+    let bestBytes = await baseDoc.save({
+      useObjectStreams: true,
+      addDefaultPage: false,
+    });
 
-      // Apply compression based on level
-      if (level === 'balanced' || level === 'strong') {
-        // Try to compress images in each page
-        for (let i = 0; i < totalPages; i++) {
-          const page = pdfDoc.getPage(i);
+    if (
+      (level === 'balanced' || level === 'strong') &&
+      typeof OffscreenCanvas !== 'undefined'
+    ) {
+      const scale = level === 'balanced' ? 1.25 : 1.0;
+      const jpegQuality = level === 'balanced' ? 0.68 : 0.42;
 
-          // Report progress per page
-          const progress = 10 + ((i + 1) / totalPages) * 80;
-          self.postMessage({ type: 'progress', progress: Math.round(progress) } as unknown as WorkerResponse);
+      const loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice(0) });
+      const srcPdf = await loadingTask.promise;
+      const totalPages = srcPdf.numPages;
+
+      const rebuiltPdf = await PDFDocument.create();
+
+      for (let i = 1; i <= totalPages; i++) {
+        const page = await srcPdf.getPage(i);
+        const origViewport = page.getViewport({ scale: 1.0 });
+        const renderViewport = page.getViewport({ scale });
+
+        const canvas = new OffscreenCanvas(
+          Math.max(1, Math.round(renderViewport.width)),
+          Math.max(1, Math.round(renderViewport.height))
+        );
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          throw new Error('Failed to create 2D canvas context in worker.');
         }
+
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        await page.render({
+          canvasContext: ctx as unknown as CanvasRenderingContext2D,
+          viewport: renderViewport,
+        }).promise;
+
+        const jpegBlob = await canvas.convertToBlob({
+          type: 'image/jpeg',
+          quality: jpegQuality,
+        });
+        const jpegBytes = new Uint8Array(await jpegBlob.arrayBuffer());
+        const embeddedImg = await rebuiltPdf.embedJpg(jpegBytes);
+
+        const newPage = rebuiltPdf.addPage([
+          origViewport.width,
+          origViewport.height,
+        ]);
+        newPage.drawImage(embeddedImg, {
+          x: 0,
+          y: 0,
+          width: origViewport.width,
+          height: origViewport.height,
+        });
+
+        const progress = 10 + Math.round((i / totalPages) * 85);
+        self.postMessage({ type: 'progress', progress } as WorkerResponse);
       }
 
-      // Remove unnecessary metadata and comments by clearing them
-      try {
-        pdfDoc.setTitle('');
-      } catch {}
-      try {
-        pdfDoc.setAuthor('');
-      } catch {}
-      try {
-        pdfDoc.setSubject('');
-      } catch {}
-      try {
-        pdfDoc.setKeywords([]);
-      } catch {}
-      try {
-        pdfDoc.setCreator('');
-      } catch {}
-      try {
-        pdfDoc.setProducer('');
-      } catch {}
-
-      // Save with compression options
-      self.postMessage({ type: 'progress', progress: 95 } as unknown as WorkerResponse);
-
-      const compressedPdfBytes = await pdfDoc.save({
+      const rasterizedBytes = await rebuiltPdf.save({
         useObjectStreams: true,
         addDefaultPage: false,
       });
 
-      const compressedSize = compressedPdfBytes.length;
-      const percentSaved = originalSize > 0
-        ? Math.round(((originalSize - compressedSize) / originalSize) * 100)
+      if (rasterizedBytes.length < bestBytes.length) {
+        bestBytes = rasterizedBytes;
+      }
+    }
+
+    const compressedSize = bestBytes.length;
+    const percentSaved =
+      originalSize > 0
+        ? Math.max(0, Math.round(((originalSize - compressedSize) / originalSize) * 100))
         : 0;
 
-      const blob = new Blob([compressedPdfBytes as unknown as BlobPart], {
-        type: 'application/pdf',
-      });
+    self.postMessage({ type: 'progress', progress: 100 } as WorkerResponse);
 
-      self.postMessage({ type: 'progress', progress: 100 } as unknown as WorkerResponse);
-
-      return {
-        blob,
-        originalSize,
-        compressedSize,
-        percentSaved,
-      };
-    } catch (error) {
-      console.error('Compress error:', error);
-      throw error;
-    }
-  },
-
-  readFileAsArrayBuffer(file: File): Promise<ArrayBuffer> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as ArrayBuffer);
-      reader.onerror = reject;
-      reader.readAsArrayBuffer(file);
-    });
+    return {
+      blob: new Blob([new Uint8Array(bestBytes)], { type: 'application/pdf' }),
+      originalSize,
+      compressedSize,
+      percentSaved,
+    };
   },
 
   cancelOperation(): void {
-    self.postMessage({ type: 'cancelled' } as unknown as WorkerResponse);
-  }
+    self.postMessage({ type: 'cancelled' } as WorkerResponse);
+  },
 };
 
-// Handle incoming messages from main thread
-self.onmessage = async (event) => {
+self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
   try {
     const result = await worker.handleMessage(event.data);
-    self.postMessage({ type: 'success', data: result } as unknown as WorkerResponse);
+    if (result) {
+      self.postMessage({ type: 'success', data: result } as WorkerResponse);
+    }
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-    self.postMessage({ type: 'error', error: errorMessage } as unknown as WorkerResponse);
+    const errorMessage =
+      error instanceof Error ? error.message : 'Unknown error';
+    self.postMessage({ type: 'error', error: errorMessage } as WorkerResponse);
   }
 };
 
-// Notify main thread that worker is ready
-self.postMessage({ type: 'worker_ready' } as unknown as WorkerResponse);
+self.postMessage({ type: 'worker_ready' } as WorkerResponse);
