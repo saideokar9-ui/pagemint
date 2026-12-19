@@ -129,6 +129,22 @@ export default function Home() {
             </div>
           </a>
 
+
+          {/* PDF to Word Card */}
+          <a href="/pdf-to-word" className="group block p-6 bg-neutral-900 rounded-xl border border-neutral-800 hover:border-emerald-500 transition-colors">
+            <div className="flex items-center gap-4">
+              <div className="w-12 h-12 rounded-lg bg-emerald-600 flex items-center justify-center text-white text-xl font-bold">
+                <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                </svg>
+              </div>
+              <div>
+                <h3 className="text-lg font-semibold text-white">PDF to Word</h3>
+                <p className="text-sm text-neutral-400">Convert PDF to editable .docx (WinWord)</p>
+              </div>
+            </div>
+          </a>
+
           {/* Watermark PDF Card */}
           <a href="/watermark" className="group block p-6 bg-neutral-900 rounded-xl border border-neutral-800 hover:border-emerald-500 transition-colors">
             <div className="flex items-center gap-4">
