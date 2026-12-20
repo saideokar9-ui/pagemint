@@ -1,240 +1,88 @@
-"use client";
+import Link from "next/link";
 
-import React from 'react';
+const tools = [
+  { href: "/merge", title: "Merge PDF", desc: "Combine multiple PDFs into one", color: "text-teal-600 bg-teal-50", icon: "⧉" },
+  { href: "/split", title: "Split PDF", desc: "Extract pages into separate files", color: "text-indigo-600 bg-indigo-50", icon: "✂" },
+  { href: "/compress", title: "Compress PDF", desc: "Reduce file size locally", color: "text-amber-600 bg-amber-50", icon: "⤡" },
+  { href: "/rotate", title: "Rotate PDF", desc: "Rotate pages permanently", color: "text-rose-600 bg-rose-50", icon: "↻" },
+  { href: "/protect", title: "Protect PDF", desc: "Add password encryption", color: "text-emerald-600 bg-emerald-50", icon: "🛡" },
+  { href: "/pdf-to-word", title: "PDF to Word", desc: "Convert PDF to editable DOCX", color: "text-sky-600 bg-sky-50", icon: "W" },
+  { href: "/crop", title: "Crop PDF", desc: "Trim page margins", color: "text-violet-600 bg-violet-50", icon: "⌌" },
+  { href: "/organize", title: "Organize PDF", desc: "Reorder and delete pages", color: "text-orange-600 bg-orange-50", icon: "▤" },
+  { href: "/images-to-pdf", title: "Images to PDF", desc: "Convert JPG/PNG to PDF", color: "text-pink-600 bg-pink-50", icon: "▧" },
+  { href: "/pdf-to-images", title: "PDF to Images", desc: "Export pages as PNG/JPG", color: "text-green-600 bg-green-50", icon: "◩" },
+  { href: "/unlock", title: "Unlock PDF", desc: "Remove password restriction", color: "text-emerald-700 bg-emerald-50", icon: "🔓" },
+  { href: "/metadata", title: "Edit Metadata", desc: "Edit document properties", color: "text-blue-600 bg-blue-50", icon: "✎" },
+  { href: "/page-numbers", title: "Page Numbers", desc: "Add page numbering", color: "text-yellow-700 bg-yellow-50", icon: "#" },
+  { href: "/watermark", title: "Watermark PDF", desc: "Stamp text watermark", color: "text-red-600 bg-red-50", icon: "⊞" },
+  { href: "/pdf-to-winword", title: "PDF to WinWord", desc: "Export to Word format", color: "text-teal-700 bg-teal-50", icon: "📄" },
+];
 
-export default function Home() {
+export default function HomePage() {
   return (
-    <main className="min-h-screen bg-neutral-950 text-neutral-100 p-8 font-sans">
-      <div className="max-w-7xl mx-auto space-y-12">
-        <header className="flex items-center justify-between border-b border-neutral-800 pb-6">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-600 flex items-center justify-center font-bold text-xl text-white shadow-lg shadow-emerald-600/20">
+    <div className="min-h-screen bg-[#fafafa] text-zinc-900">
+      {/* Top Navbar */}
+      <header className="border-b border-zinc-200 bg-white">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
+          <Link href="/" className="flex items-center gap-2.5 font-bold tracking-tight text-zinc-900">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500 text-sm font-extrabold text-white shadow-sm">
               P
-            </div>
-            <div>
-              <span className="text-xl font-bold tracking-tight text-white">PageMint</span>
-              <span className="block text-xs text-neutral-400">Privacy-First Client-Side PDF Suite</span>
-            </div>
-          </div>
-          <div className="text-xs px-3 py-1.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-medium">
-            100% Client-Side
-          </div>
-        </header>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {/* Merge PDF Card */}
-          <a href="/merge" className="group block p-6 bg-neutral-900 rounded-xl border border-neutral-800 hover:border-emerald-500 transition-colors">
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-lg bg-emerald-600 flex items-center justify-center text-white text-xl font-bold">
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
-                </svg>
-              </div>
-              <div>
-                <h3 className="text-lg font-semibold text-white">Merge PDF</h3>
-                <p className="text-sm text-neutral-400">Combine multiple PDFs into one</p>
-              </div>
-            </div>
-          </a>
-
-          {/* Split PDF Card */}
-          <a href="/split" className="group block p-6 bg-neutral-900 rounded-xl border border-neutral-800 hover:border-emerald-500 transition-colors">
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-lg bg-emerald-600 flex items-center justify-center text-white text-xl font-bold">
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
-                </svg>
-              </div>
-              <div>
-                <h3 className="text-lg font-semibold text-white">Split PDF</h3>
-                <p className="text-sm text-neutral-400">Extract pages from a PDF</p>
-              </div>
-            </div>
-          </a>
-
-          {/* Rotate PDF Card */}
-          <a href="/rotate" className="group block p-6 bg-neutral-900 rounded-xl border border-neutral-800 hover:border-emerald-500 transition-colors">
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-lg bg-emerald-600 flex items-center justify-center text-white text-xl font-bold">
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                </svg>
-              </div>
-              <div>
-                <h3 className="text-lg font-semibold text-white">Rotate PDF</h3>
-                <p className="text-sm text-neutral-400">Rotate pages in a PDF</p>
-              </div>
-            </div>
-          </a>
-
-          {/* Organize PDF Card */}
-          <a href="/organize" className="group block p-6 bg-neutral-900 rounded-xl border border-neutral-800 hover:border-emerald-500 transition-colors">
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-lg bg-emerald-600 flex items-center justify-center text-white text-xl font-bold">
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-                </svg>
-              </div>
-              <div>
-                <h3 className="text-lg font-semibold text-white">Organize PDF</h3>
-                <p className="text-sm text-neutral-400">Reorder, delete, and rotate pages</p>
-              </div>
-            </div>
-          </a>
-
-          {/* Compress PDF Card */}
-          <a href="/compress" className="group block p-6 bg-neutral-900 rounded-xl border border-neutral-800 hover:border-emerald-500 transition-colors">
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-lg bg-emerald-600 flex items-center justify-center text-white text-xl font-bold">
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01" />
-                </svg>
-              </div>
-              <div>
-                <h3 className="text-lg font-semibold text-white">Compress PDF</h3>
-                <p className="text-sm text-neutral-400">Reduce PDF file size</p>
-              </div>
-            </div>
-          </a>
-
-          {/* Images to PDF Card */}
-          <a href="/images-to-pdf" className="group block p-6 bg-neutral-900 rounded-xl border border-neutral-800 hover:border-emerald-500 transition-colors">
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-lg bg-emerald-600 flex items-center justify-center text-white text-xl font-bold">
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                </svg>
-              </div>
-              <div>
-                <h3 className="text-lg font-semibold text-white">Images to PDF</h3>
-                <p className="text-sm text-neutral-400">Convert images to PDF</p>
-              </div>
-            </div>
-          </a>
-
-          {/* PDF to Images Card */}
-          <a href="/pdf-to-images" className="group block p-6 bg-neutral-900 rounded-xl border border-neutral-800 hover:border-emerald-500 transition-colors">
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-lg bg-emerald-600 flex items-center justify-center text-white text-xl font-bold">
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z M9 10h.01M15 10h.01M12 12a4 4 0 11-8 0 4 4 0 018 0z" />
-                </svg>
-              </div>
-              <div>
-                <h3 className="text-lg font-semibold text-white">PDF to Images</h3>
-                <p className="text-sm text-neutral-400">Convert PDF pages to images</p>
-              </div>
-            </div>
-          </a>
-
-
-          {/* PDF to Word Card */}
-          <a href="/pdf-to-word" className="group block p-6 bg-neutral-900 rounded-xl border border-neutral-800 hover:border-emerald-500 transition-colors">
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-lg bg-emerald-600 flex items-center justify-center text-white text-xl font-bold">
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                </svg>
-              </div>
-              <div>
-                <h3 className="text-lg font-semibold text-white">PDF to Word</h3>
-                <p className="text-sm text-neutral-400">Convert PDF to editable .docx (WinWord)</p>
-              </div>
-            </div>
-          </a>
-
-          {/* Watermark PDF Card */}
-          <a href="/watermark" className="group block p-6 bg-neutral-900 rounded-xl border border-neutral-800 hover:border-emerald-500 transition-colors">
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-lg bg-emerald-600 flex items-center justify-center text-white text-xl font-bold">
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7a2 2 0 010-2.828l7-7A1.994 1.994 0 019 3M5 13H5a1 1 0 011-1h2a1 1 0 011 1v1a1 1 0 01-1 1H5zM9 15h.01M9 18h.01" />
-                </svg>
-              </div>
-              <div>
-                <h3 className="text-lg font-semibold text-white">Watermark PDF</h3>
-                <p className="text-sm text-neutral-400">Add text watermarks to PDFs</p>
-              </div>
-            </div>
-          </a>
-
-          {/* Page Numbers Card */}
-          <a href="/page-numbers" className="group block p-6 bg-neutral-900 rounded-xl border border-neutral-800 hover:border-emerald-500 transition-colors">
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-lg bg-emerald-600 flex items-center justify-center text-white text-xl font-bold">
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-              </div>
-              <div>
-                <h3 className="text-lg font-semibold text-white">Page Numbers</h3>
-                <p className="text-sm text-neutral-400">Add page numbers to PDFs</p>
-              </div>
-            </div>
-          </a>
-
-          {/* Crop PDF Card */}
-          <a href="/crop" className="group block p-6 bg-neutral-900 rounded-xl border border-neutral-800 hover:border-emerald-500 transition-colors">
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-lg bg-emerald-600 flex items-center justify-center text-white text-xl font-bold">
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 7V5a1 1 0 011-1h2M15 4h2a1 1 0 011 1v2m6 8v2a1 1 0 01-1 1h-2M9 20H7a1 1 0 01-1-1v-2M4 12h16" />
-                </svg>
-              </div>
-              <div>
-                <h3 className="text-lg font-semibold text-white">Crop PDF</h3>
-                <p className="text-sm text-neutral-400">Trim margins from PDF pages</p>
-              </div>
-            </div>
-          </a>
-
-          {/* Metadata Editor Card */}
-          <a href="/metadata" className="group block p-6 bg-neutral-900 rounded-xl border border-neutral-800 hover:border-emerald-500 transition-colors">
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-lg bg-emerald-600 flex items-center justify-center text-white text-xl font-bold">
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 7V5a1 1 0 011-1h2M15 4h2a1 1 0 011 1v2m6 8v2a1 1 0 01-1 1h-2M9 20H7a1 1 0 01-1-1v-2M4 12h16" />
-                </svg>
-              </div>
-              <div>
-                <h3 className="text-lg font-semibold text-white">Metadata Editor</h3>
-                <p className="text-sm text-neutral-400">Edit PDF metadata fields</p>
-              </div>
-            </div>
-          </a>
-
-          {/* Protect PDF Card */}
-          <a href="/protect" className="group block p-6 bg-neutral-900 rounded-xl border border-neutral-800 hover:border-emerald-500 transition-colors">
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-lg bg-emerald-600 flex items-center justify-center text-white text-xl font-bold">
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7a2 2 0 010-2.828l7-7A1.994 1.994 0 019 3M5 13H5a1 1 0 011-1h2a1 1 0 011 1v1a1 1 0 01-1 1H5zM9 15h.01M9 18h.01" />
-                </svg>
-              </div>
-              <div>
-                <h3 className="text-lg font-semibold text-white">Protect PDF</h3>
-                <p className="text-sm text-neutral-400">Add password protection to PDFs</p>
-              </div>
-            </div>
-          </a>
-
-          {/* Unlock PDF Card */}
-          <a href="/unlock" className="group block p-6 bg-neutral-900 rounded-xl border border-neutral-800 hover:border-emerald-500 transition-colors">
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-lg bg-emerald-600 flex items-center justify-center text-white text-xl font-bold">
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14.752 11.248a2.25 2.25 0 013.182 0L18 14m-5-3a2.25 2.25 0 01-3.182 0L9 11m3.5 3.5a2.25 2.25 0 013.182 0L15 15m3.5 3.5a2.25 2.25 0 003.182 0L19 19" />
-                </svg>
-              </div>
-              <div>
-                <h3 className="text-lg font-semibold text-white">Unlock PDF</h3>
-                <p className="text-sm text-neutral-400">Remove password protection from PDFs</p>
-              </div>
-            </div>
-          </a>
-
+            </span>
+            <span className="text-lg">PageMint PDF</span>
+          </Link>
+          <nav className="flex items-center gap-6 text-sm font-medium text-zinc-600">
+            <span className="hidden rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 sm:inline-block">
+              100% Offline • Zero Uploads
+            </span>
+            <a
+              href="https://github.com/saideokar9-ui/pagemint"
+              target="_blank"
+              rel="noreferrer"
+              className="transition hover:text-zinc-900"
+            >
+              GitHub
+            </a>
+          </nav>
         </div>
-      </div>
-    </main>
+      </header>
+
+      {/* Hero */}
+      <main className="mx-auto max-w-6xl px-4 py-14 sm:px-6">
+        <div className="mx-auto max-w-2xl text-center">
+          <h1 className="text-4xl font-extrabold tracking-tight text-zinc-950 sm:text-5xl">
+            PageMint PDF
+          </h1>
+          <p className="mt-3 text-lg text-zinc-600">
+            15 Free Offline PDF Tools — Zero Uploads
+          </p>
+          <div className="mt-4 inline-flex items-center rounded-full border border-zinc-200 bg-white px-4 py-1.5 text-xs font-semibold text-zinc-700 shadow-sm">
+            100% Client-Side • Private • No Watermarks
+          </div>
+        </div>
+
+        {/* Tool Card Grid */}
+        <div className="mt-12 grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
+          {tools.map((tool) => (
+            <Link
+              key={tool.href}
+              href={tool.href}
+              className="group rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-emerald-400 hover:shadow-md"
+            >
+              <div
+                className={`mb-4 flex h-10 w-10 items-center justify-center rounded-xl text-lg font-bold ${tool.color}`}
+              >
+                {tool.icon}
+              </div>
+              <h2 className="text-base font-bold text-zinc-900 group-hover:text-emerald-700">
+                {tool.title}
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-zinc-500">
+                {tool.desc}
+              </p>
+            </Link>
+          ))}
+        </div>
+      </main>
+    </div>
   );
 }
